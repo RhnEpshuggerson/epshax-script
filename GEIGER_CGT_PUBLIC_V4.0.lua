@@ -597,7 +597,7 @@ function InBand(d2, area)
     if area == 1 then return d2 > 56.25 and d2 <= 225 end
     if area == 2 then return d2 > 16 and d2 <= 56.25 end
     if area == 4 then return d2 <= 16 end
-    return d2 > 900
+    return d2 <= 4
 end
 
 function WorldTiles()
@@ -614,6 +614,7 @@ end
 function ResetCandidates(hunt)
     hunt.candidates = WorldTiles()
     hunt.probed = {}
+    hunt.misfit = 0
     hunt.green = nil
     hunt.borders = {}
 end
@@ -742,6 +743,7 @@ function RunHunt()
                     SleepStop(1000)
                     if not WaitPrize(hunt, 10000) then
                         hunt.candidates = { { x = sig.x, y = sig.y } }
+                        hunt.probed = {}
                     end
                 end
             elseif sig.area == 2 or sig.area == 4 then
