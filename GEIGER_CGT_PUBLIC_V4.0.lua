@@ -600,7 +600,7 @@ function InBand(d2, area)
     return d2 > 900
 end
 
-function ResetCandidates(hunt)
+function WorldTiles()
     local w, h = GetWorldSizeSafe()
     local list = {}
     for y = 0, h - 1 do
@@ -608,7 +608,11 @@ function ResetCandidates(hunt)
             list[#list + 1] = { x = x, y = y }
         end
     end
-    hunt.candidates = list
+    return list
+end
+
+function ResetCandidates(hunt)
+    hunt.candidates = WorldTiles()
     hunt.probed = {}
     hunt.green = nil
     hunt.borders = {}
@@ -691,9 +695,15 @@ function PickProbe(hunt)
         return best
     end
     local best = nearest()
-    if not best then
+    if not best and hunt.anchor then
         hunt.anchor = nil
-        ResetCandidates(hunt)
+        hunt.candidates = WorldTiles()
+        best = nearest()
+    end
+    if not best then
+        hunt.probed = {}
+        hunt.anchor = nil
+        hunt.candidates = WorldTiles()
         best = nearest()
     end
     if not best then return 0, 0 end
@@ -766,19 +776,16 @@ function RunHunt()
                 hunt.anchor = true
                 GreenDiscCandidates(hunt, sig.x, sig.y)
                 Log(("Green signal saved at X:%d Y:%d. Testing every tile around it..."):format(sig.x, sig.y))
+            elseif sig.area == 1 then
+                hunt.borders[#hunt.borders + 1] = { x = sig.x, y = sig.y }
+                local mx, my = BorderMiddle(hunt)
+                if mx then
+                    Log(("Yellow border saved at X:%d Y:%d | Middle with green: X:%d Y:%d"):format(sig.x, sig.y, math.floor(mx + 0.5), math.floor(my + 0.5)))
+                else
+                    Log(("Yellow border saved at X:%d Y:%d"):format(sig.x, sig.y))
+                end
             else
-                if sig.area == 1 then
-                    hunt.borders[#hunt.borders + 1] = { x = sig.x, y = sig.y }
-                    local mx, my = BorderMiddle(hunt)
-                    if mx then
-                        Log(("Yellow border saved at X:%d Y:%d | Middle with green: X:%d Y:%d"):format(sig.x, sig.y, math.floor(mx + 0.5), math.floor(my + 0.5)))
-                    else
-                        Log(("Yellow border saved at X:%d Y:%d"):format(sig.x, sig.y))
-                    end
-                end
-                if not hunt.anchor then
-                    ApplyReading(hunt, sig.area, sig.x, sig.y)
-                end
+                Log(("Red signal at X:%d Y:%d. Testing the next tile."):format(sig.x, sig.y))
             end
         else
             hunt.noSignal = hunt.noSignal + 1
@@ -786,8 +793,6 @@ function RunHunt()
             if hunt.noSignal >= 3 then
                 hunt.noSignal = 0
                 Log("No signal. Re-equip geiger and restart search.")
-                hunt.anchor = nil
-                ResetCandidates(hunt)
                 EquipGeiger(GeigerID)
                 SleepStop(200)
             end
