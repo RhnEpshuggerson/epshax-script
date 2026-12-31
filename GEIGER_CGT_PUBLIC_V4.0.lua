@@ -999,7 +999,24 @@ function Start()
     })
     while ScriptRunning do
         if not InWorld() then
-            SleepStop(1000)
+            SetGhostFly(false)
+            local attempts = 0
+            while ScriptRunning and not InWorld() and attempts < 10 do
+                attempts = attempts + 1
+                Log(("`4Disconnected! Reconnecting to %s (attempt #%d)"):format(tostring(SaveWorld), attempts))
+                pcall(SendPacket, 3, "action|join_request\nname|" .. tostring(SaveWorld) .. "\n|\ninvitedWorld|0")
+                SleepStop(2300)
+                local waited = 0
+                while ScriptRunning and waited < 15000 and not InWorld() do
+                    SleepStop(500)
+                    waited = waited + 500
+                end
+            end
+            if InWorld() then
+                Log("`2Reconnected.")
+            else
+                SleepStop(RetryWait)
+            end
         else
             local cur = WorldName()
             if string.upper(cur) == string.upper(SaveWorld) then
