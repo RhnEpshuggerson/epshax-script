@@ -28,6 +28,7 @@ GreenRepeat = nil
 Loot = nil
 LootFull = false
 GeigerWorldIndex = 1
+PendingPrizes = 0
 
 function Log(x)
     pcall(LogToConsole, "`9[EPSHAX]`1 " .. tostring(x))
@@ -409,6 +410,12 @@ function EquipGeiger(id)
     end
 end
 
+function SetGhostFly(on)
+    if type(EditToggle) == "function" then
+        pcall(EditToggle, "Ghost Fly", on and true or false)
+    end
+end
+
 function SendDrop(id, amount)
     SafeSend(2, "action|dialog_return\ndialog_name|drop\nitem_drop|" .. id .. "|\nitem_count|" .. amount)
 end
@@ -718,8 +725,9 @@ end
 
 function RunHunt()
     if inv(GeigerID) < 1 then return false end
+    SetGhostFly(true)
     EquipGeiger(GeigerID)
-    SleepStop(800)
+    SleepStop(200)
     local hunt = { candidates = {}, probed = {}, borders = {}, steps = 0, noSignal = 0 }
     ResetCandidates(hunt)
     hunt.startCharged = inv(GeigerID)
@@ -781,7 +789,7 @@ function RunHunt()
                 hunt.anchor = nil
                 ResetCandidates(hunt)
                 EquipGeiger(GeigerID)
-                SleepStop(800)
+                SleepStop(200)
             end
         end
         end
@@ -793,16 +801,9 @@ function RunHunt()
     end
     if not ScriptRunning or not InWorld() then return false end
     CollectNearby(2)
-    SleepStop(500)
-    CollectNearby(2)
-    SleepStop(1200)
     MergeLoot(BuildLoot(hunt))
+    PendingPrizes = (PendingPrizes or 0) + 1
     Log("Prize found | Loot: " .. LootText(Loot))
-    GeigerWebhook("GEIGER PRIZE", 3066993, {
-        {name = "Account", value = SafeNick(), inline = true},
-        {name = "World", value = WorldName(), inline = true},
-        {name = "Loot", value = LootText(Loot), inline = false},
-    })
     return true
 end
 
@@ -876,6 +877,7 @@ function TakeGeigerFromFloor()
 end
 
 function SaveWorldStep()
+    SetGhostFly(false)
     if Loot and #Loot > 0 then
         TelePath(DropX, DropY)
         SleepStop(500)
@@ -900,6 +902,15 @@ function SaveWorldStep()
             {name = "Left", value = LootText(Loot), inline = false},
         }
         GeigerWebhook("GEIGER LOOT DROPPED", 3066993, fields)
+    end
+    if (PendingPrizes or 0) > 0 then
+        GeigerWebhook("GEIGER PRIZE", 3066993, {
+            {name = "Account", value = SafeNick(), inline = true},
+            {name = "World", value = WorldName(), inline = true},
+            {name = "Loot", value = LootText(Loot), inline = false},
+            {name = "Prizes", value = tostring(PendingPrizes), inline = true},
+        })
+        PendingPrizes = 0
     end
     if inv(DeadGeigerID) >= 1 then
         local ddx, ddy = DeadDropTile()
@@ -1010,6 +1021,7 @@ function Start()
                         SleepStop(RetryWait)
                     end
                 elseif inv(GeigerID) < 1 then
+                    SetGhostFly(false)
                     if not GoToWorld(SaveWorld) then SleepStop(RetryWait) end
                 else
                     local found = RunHunt()
@@ -1017,6 +1029,7 @@ function Start()
                         if inv(GeigerID) >= 1 then
                             Log("Geiger still charged. Respawning hunt in geiger world.")
                         else
+                            SetGhostFly(false)
                             if not GoToWorld(SaveWorld) then
                                 Log("`4Cannot join " .. tostring(SaveWorld))
                                 SleepStop(RetryWait)
