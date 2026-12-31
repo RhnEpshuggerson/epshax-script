@@ -28,6 +28,8 @@ GreenRepeat = nil
 Loot = nil
 LootFull = false
 GeigerWorldIndex = 1
+GeigerActive = false
+Irradiated = false
 
 function Log(x)
     pcall(LogToConsole, "`9[EPSHAX]`1 " .. tostring(x))
@@ -409,6 +411,20 @@ function EquipGeiger(id)
     end
 end
 
+function EquipGeigerWait(waitMs)
+    if inv(GeigerID) < 1 then return false end
+    if GeigerActive then return true end
+    GeigerActive = false
+    EquipGeiger(GeigerID)
+    local waited = 0
+    while waited < (waitMs or 3000) and ScriptRunning and InWorld() do
+        if GeigerActive then return true end
+        SleepStop(150)
+        waited = waited + 150
+    end
+    return GeigerActive
+end
+
 function SendDrop(id, amount)
     SafeSend(2, "action|dialog_return\ndialog_name|drop\nitem_drop|" .. id .. "|\nitem_count|" .. amount)
 end
@@ -555,7 +571,14 @@ function OnVariantSafe(var)
         if ev ~= "OnConsoleMessage" and ev ~= "OnTalkBubble" then return end
         local text = tostring(var[1] or "")
         if text:find("You are detecting radiation", 1, true) then
+            GeigerActive = true
+            Irradiated = false
             Log("Geiger is active.")
+        end
+        if text:find("Geiger Counter removed", 1, true) then
+            GeigerActive = false
+            Irradiated = true
+            Log("Geiger removed. Irradiated mod started.")
         end
         local low = text:lower()
         if low:find("item maxed", 1, true) or low:find("maxed out", 1, true) or low:find("inventory is full", 1, true) or low:find("backpack is full", 1, true) or low:find("no more room", 1, true) then
@@ -739,9 +762,11 @@ end
 
 function RunHunt()
     if inv(GeigerID) < 1 then return false end
-    EquipGeiger(GeigerID)
-    SleepStop(800)
-    if inv(GeigerID) < 1 then return false end
+    if not EquipGeigerWait(3000) then
+        Log("`4Geiger is not active (Irradiated mod). Going to SaveWorld.")
+        Irradiated = true
+        return false
+    end
     local hunt = { candidates = {}, probed = {}, borders = {}, steps = 0, noSignal = 0 }
     ResetCandidates(hunt)
     hunt.startCharged = inv(GeigerID)
@@ -793,9 +818,12 @@ function RunHunt()
             if hunt.noSignal >= 3 then
                 hunt.noSignal = 0
                 Log("No signal. Re-equip geiger and restart search.")
-                EquipGeiger(GeigerID)
-                SleepStop(800)
                 ResetCandidates(hunt)
+                if not EquipGeigerWait(3000) then
+                    Log("`4Geiger is not active (Irradiated mod). Going to SaveWorld.")
+                    Irradiated = true
+                    return false
+                end
             else
                 ApplyReading(hunt, nil, px, py)
             end
@@ -807,6 +835,8 @@ function RunHunt()
             return false
         end
     end
+    Irradiated = true
+    GeigerActive = false
     if not ScriptRunning or not InWorld() then return false end
     CollectNearby(2)
     SleepStop(500)
@@ -920,7 +950,13 @@ function SaveWorldStep()
         local ddx, ddy = DeadDropTile()
         DropAtTile(ddx, ddy, DeadGeigerID, inv(DeadGeigerID), ItemName(DeadGeigerID))
     end
-    if inv(GeigerID) >= 1 then return "HUNT" end
+    if inv(GeigerID) >= 1 then
+        if not Irradiated then return "HUNT" end
+        if EquipGeigerWait(3000) then return "HUNT" end
+        Log("Waiting for Irradiated mod to end...")
+        SleepStop(RechargeWait * 1000)
+        return "WAIT"
+    end
     if TakeGeigerFromFloor() then
         return "HUNT"
     end
@@ -1024,12 +1060,12 @@ function Start()
                         Log("`4Cannot join " .. tostring(gw))
                         SleepStop(RetryWait)
                     end
-                elseif inv(GeigerID) < 1 or LootFull or LootMaxed() then
+                elseif inv(GeigerID) < 1 or LootFull or LootMaxed() or Irradiated then
                     if not GoToWorld(SaveWorld) then SleepStop(RetryWait) end
                 else
                     local found = RunHunt()
                     if found then
-                        if inv(GeigerID) >= 1 and not LootFull and not LootMaxed() then
+                        if inv(GeigerID) >= 1 and not LootFull and not LootMaxed() and not Irradiated then
                             Log("Geiger still charged. Staying in geiger world.")
                         else
                             if not GoToWorld(SaveWorld) then
