@@ -637,9 +637,7 @@ function ApplyReading(hunt, area, rx, ry)
         hunt.misfit = (hunt.misfit or 0) + 1
         Log(("Reading at X:%d Y:%d does not fit. Keeping %d tiles."):format(rx, ry, #hunt.candidates))
         if hunt.misfit >= 3 then
-            hunt.misfit = 0
             ResetCandidates(hunt)
-            hunt.candidates = WorldTiles()
             hunt.misfit = 0
             Log("Readings do not match. Restarting search from the full map.")
         end
