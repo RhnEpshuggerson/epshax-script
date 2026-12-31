@@ -564,7 +564,7 @@ function OnVariantSafe(var)
         if low:find("item maxed", 1, true) or low:find("maxed out", 1, true) or low:find("inventory is full", 1, true) or low:find("backpack is full", 1, true) or low:find("no more room", 1, true) then
             if not LootFull then
                 LootFull = true
-                Log("Loot is maxed out. Going to SaveWorld.")
+                Log("Backpack is full. Keep hunting until the charged geiger runs out.")
             end
         end
     end)
@@ -729,7 +729,6 @@ function RunHunt()
     Log(("Hunt started | World: %s | Size: %dx%d"):format(WorldName(), w, h))
     while ScriptRunning and InWorld() do
         if not InNamedWorld(GeigerWorlds[GeigerWorldIndex]) then return false end
-        if LootFull then return false end
         if CheckFound(hunt) then break end
         local px, py = PickProbe(hunt)
         local reached = TelePath(px, py)
@@ -902,7 +901,7 @@ function SaveWorldStep()
         }
         GeigerWebhook("GEIGER LOOT DROPPED", 3066993, fields)
     end
-    if inv(GeigerID) >= 1 and inv(DeadGeigerID) >= 1 then
+    if inv(DeadGeigerID) >= 1 then
         local ddx, ddy = DeadDropTile()
         DropAtTile(ddx, ddy, DeadGeigerID, inv(DeadGeigerID), ItemName(DeadGeigerID))
     end
@@ -1010,13 +1009,13 @@ function Start()
                         Log("`4Cannot join " .. tostring(gw))
                         SleepStop(RetryWait)
                     end
-                elseif inv(GeigerID) < 1 or LootFull or LootMaxed() then
+                elseif inv(GeigerID) < 1 then
                     if not GoToWorld(SaveWorld) then SleepStop(RetryWait) end
                 else
                     local found = RunHunt()
                     if found then
-                        if inv(GeigerID) >= 1 and not LootFull and not LootMaxed() then
-                            Log("Geiger still charged. Staying in geiger world.")
+                        if inv(GeigerID) >= 1 then
+                            Log("Geiger still charged. Respawning hunt in geiger world.")
                         else
                             if not GoToWorld(SaveWorld) then
                                 Log("`4Cannot join " .. tostring(SaveWorld))
