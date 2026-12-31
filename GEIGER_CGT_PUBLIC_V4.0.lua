@@ -634,7 +634,7 @@ function ApplyReading(hunt, area, rx, ry)
     if #hunt.candidates == 0 then ResetCandidates(hunt) end
     local kept = FilterCandidates(hunt, area, rx, ry)
     if #kept == 0 then
-        Log(("Signal at X:%d Y:%d does not fit the current area. Keeping the area and testing the next tile."):format(rx, ry))
+        Log(("Reading at X:%d Y:%d does not fit. Keeping %d tiles."):format(rx, ry, #hunt.candidates))
         return
     end
     hunt.candidates = kept
@@ -642,34 +642,6 @@ end
 
 function ProbeKey(x, y)
     return y * 4096 + x
-end
-
-function BorderMiddle(hunt)
-    local g = hunt.green
-    if not g or not hunt.borders or #hunt.borders == 0 then return nil end
-    local sx, sy = 0, 0
-    for _, b in ipairs(hunt.borders) do
-        sx = sx + (g.x + b.x) / 2
-        sy = sy + (g.y + b.y) / 2
-    end
-    local n = #hunt.borders
-    return sx / n, sy / n
-end
-
-function GreenDiscCandidates(hunt, gx, gy)
-    local w, h = GetWorldSizeSafe()
-    local rad = (tonumber(GreenRadius) or 6) + 2
-    local list = {}
-    for y = math.max(0, gy - rad), math.min(h - 1, gy + rad) do
-        for x = math.max(0, gx - rad), math.min(w - 1, gx + rad) do
-            local dx = x - gx
-            local dy = y - gy
-            if dx * dx + dy * dy <= rad * rad then
-                list[#list + 1] = { x = x, y = y }
-            end
-        end
-    end
-    hunt.candidates = list
 end
 
 function PickProbe(hunt)
@@ -695,15 +667,11 @@ function PickProbe(hunt)
         return best
     end
     local best = nearest()
-    if not best and hunt.anchor then
-        hunt.anchor = nil
-        hunt.candidates = WorldTiles()
-        best = nearest()
-    end
     if not best then
         hunt.probed = {}
-        hunt.anchor = nil
-        hunt.candidates = WorldTiles()
+        if #hunt.candidates < 8 then
+            hunt.candidates = WorldTiles()
+        end
         best = nearest()
     end
     if not best then return 0, 0 end
@@ -772,20 +740,14 @@ function RunHunt()
                     end
                 end
             elseif sig.area == 2 or sig.area == 4 then
-                hunt.green = { x = sig.x, y = sig.y }
-                hunt.anchor = true
-                GreenDiscCandidates(hunt, sig.x, sig.y)
-                Log(("Green signal saved at X:%d Y:%d. Testing every tile around it..."):format(sig.x, sig.y))
+                ApplyReading(hunt, sig.area, sig.x, sig.y)
+                Log(("Green signal at X:%d Y:%d | Possible tiles: %d"):format(sig.x, sig.y, #hunt.candidates))
             elseif sig.area == 1 then
-                hunt.borders[#hunt.borders + 1] = { x = sig.x, y = sig.y }
-                local mx, my = BorderMiddle(hunt)
-                if mx then
-                    Log(("Yellow border saved at X:%d Y:%d | Middle with green: X:%d Y:%d"):format(sig.x, sig.y, math.floor(mx + 0.5), math.floor(my + 0.5)))
-                else
-                    Log(("Yellow border saved at X:%d Y:%d"):format(sig.x, sig.y))
-                end
+                ApplyReading(hunt, sig.area, sig.x, sig.y)
+                Log(("Yellow signal at X:%d Y:%d | Possible tiles: %d"):format(sig.x, sig.y, #hunt.candidates))
             else
-                Log(("Red signal at X:%d Y:%d. Testing the next tile."):format(sig.x, sig.y))
+                ApplyReading(hunt, 0, sig.x, sig.y)
+                Log(("Red signal at X:%d Y:%d | Possible tiles: %d"):format(sig.x, sig.y, #hunt.candidates))
             end
         else
             hunt.noSignal = hunt.noSignal + 1
