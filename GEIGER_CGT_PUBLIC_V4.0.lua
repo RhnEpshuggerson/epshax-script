@@ -10,7 +10,7 @@ GeigerID = 2204
 DeadGeigerID = 2286
 SignalWait = 4200
 SettleWait = 600
-MaxSteps = 80
+MaxSteps = 400
 GreenRadius = 6
 RechargeWait = 30
 DropWait = 500
@@ -665,17 +665,35 @@ function BorderMiddle(hunt)
     return sx / n, sy / n
 end
 
+function GreenDiscCandidates(hunt, gx, gy)
+    local w, h = GetWorldSizeSafe()
+    local rad = (tonumber(GreenRadius) or 6) + 2
+    local list = {}
+    for y = math.max(0, gy - rad), math.min(h - 1, gy + rad) do
+        for x = math.max(0, gx - rad), math.min(w - 1, gx + rad) do
+            local dx = x - gx
+            local dy = y - gy
+            if dx * dx + dy * dy <= rad * rad then
+                list[#list + 1] = { x = x, y = y }
+            end
+        end
+    end
+    hunt.candidates = list
+end
+
 function PickProbe(hunt)
-    if #hunt.candidates == 0 then ResetCandidates(hunt) end
-    local c = hunt.candidates
-    local g = hunt.green
-    local mx, my = BorderMiddle(hunt)
-    if mx then
+    local me = GetLocalSafe()
+    local cx, cy = 0, 0
+    if me and me.pos then
+        cx = math.floor(me.pos.x / 32)
+        cy = math.floor(me.pos.y / 32)
+    end
+    local function nearest()
         local best, bestd = nil, nil
-        for _, p in ipairs(c) do
+        for _, p in ipairs(hunt.candidates) do
             if not hunt.probed[ProbeKey(p.x, p.y)] then
-                local dx = p.x - mx
-                local dy = p.y - my
+                local dx = p.x - cx
+                local dy = p.y - cy
                 local d = dx * dx + dy * dy
                 if not bestd or d < bestd then
                     best = p
@@ -683,58 +701,16 @@ function PickProbe(hunt)
                 end
             end
         end
-        if best then return best.x, best.y end
+        return best
     end
-    if g then
-        local rad = tonumber(GreenRadius) or 6
-        local best, bestd = nil, nil
-        for _, p in ipairs(c) do
-            if not hunt.probed[ProbeKey(p.x, p.y)] then
-                local dx = p.x - g.x
-                local dy = p.y - g.y
-                local d = dx * dx + dy * dy
-                if d <= rad * rad and (not bestd or d < bestd) then
-                    best = p
-                    bestd = d
-                end
-            end
-        end
-        if best then return best.x, best.y end
-        for _, p in ipairs(c) do
-            if not hunt.probed[ProbeKey(p.x, p.y)] then
-                local dx = p.x - g.x
-                local dy = p.y - g.y
-                local d = dx * dx + dy * dy
-                if not bestd or d < bestd then
-                    best = p
-                    bestd = d
-                end
-            end
-        end
-        if best then return best.x, best.y end
+    local best = nearest()
+    if not best then
+        hunt.anchor = nil
+        ResetCandidates(hunt)
+        best = nearest()
     end
-    local sx, sy = 0, 0
-    for _, p in ipairs(c) do
-        sx = sx + p.x
-        sy = sy + p.y
-    end
-    local cx = math.floor(sx / #c + 0.5)
-    local cy = math.floor(sy / #c + 0.5)
-    local best, bestd = nil, nil
-    for _, p in ipairs(c) do
-        if not hunt.probed[ProbeKey(p.x, p.y)] then
-            local dx = p.x - cx
-            local dy = p.y - cy
-            local d = dx * dx + dy * dy
-            if not bestd or d < bestd then
-                best = p
-                bestd = d
-            end
-        end
-    end
-    if best then return best.x, best.y end
-    ResetCandidates(hunt)
-    return PickProbe(hunt)
+    if not best then return 0, 0 end
+    return best.x, best.y
 end
 
 function CheckFound(hunt)
@@ -779,8 +755,12 @@ function RunHunt()
         if LootFull then return false end
         if CheckFound(hunt) then break end
         local px, py = PickProbe(hunt)
+        local reached = TelePath(px, py)
         hunt.probed[ProbeKey(px, py)] = true
-        TelePath(px, py)
+        hunt.steps = hunt.steps + 1
+        if not reached then
+            Log(("Tile X:%d Y:%d is not reachable. Testing the next tile."):format(px, py))
+        else
         SleepStop(SettleWait)
         if not InWorld() then return false end
         local baseline = SignalSeq
@@ -797,11 +777,13 @@ function RunHunt()
                         hunt.candidates = { { x = sig.x, y = sig.y } }
                     end
                 end
+            elseif sig.area == 2 or sig.area == 4 then
+                hunt.green = { x = sig.x, y = sig.y }
+                hunt.anchor = true
+                GreenDiscCandidates(hunt, sig.x, sig.y)
+                Log(("Green signal saved at X:%d Y:%d. Testing every tile around it..."):format(sig.x, sig.y))
             else
-                if sig.area == 2 or sig.area == 4 then
-                    hunt.green = { x = sig.x, y = sig.y }
-                    Log(("Green signal saved at X:%d Y:%d. Testing around it..."):format(sig.x, sig.y))
-                elseif sig.area == 1 then
+                if sig.area == 1 then
                     hunt.borders[#hunt.borders + 1] = { x = sig.x, y = sig.y }
                     local mx, my = BorderMiddle(hunt)
                     if mx then
@@ -810,7 +792,9 @@ function RunHunt()
                         Log(("Yellow border saved at X:%d Y:%d"):format(sig.x, sig.y))
                     end
                 end
-                ApplyReading(hunt, sig.area, sig.x, sig.y)
+                if not hunt.anchor then
+                    ApplyReading(hunt, sig.area, sig.x, sig.y)
+                end
             end
         else
             hunt.noSignal = hunt.noSignal + 1
@@ -818,17 +802,16 @@ function RunHunt()
             if hunt.noSignal >= 3 then
                 hunt.noSignal = 0
                 Log("No signal. Re-equip geiger and restart search.")
+                hunt.anchor = nil
                 ResetCandidates(hunt)
                 if not EquipGeigerWait(3000) then
                     Log("`4Geiger is not active (Irradiated mod). Going to SaveWorld.")
                     Irradiated = true
                     return false
                 end
-            else
-                ApplyReading(hunt, nil, px, py)
             end
         end
-        hunt.steps = hunt.steps + 1
+        end
         if hunt.steps >= MaxSteps then
             if CheckFound(hunt) then break end
             Log("Hunt step limit reached. Restarting...")
