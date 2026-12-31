@@ -593,7 +593,7 @@ function WaitFreshSignal(baseline, timeoutMs)
 end
 
 function InBand(d2, area)
-    if area == 0 then return d2 >= 225 and d2 <= 900 end
+    if area == 0 then return d2 > 225 end
     if area == 1 then return d2 > 56.25 and d2 <= 225 end
     if area == 2 then return d2 > 16 and d2 <= 56.25 end
     if area == 4 then return d2 <= 16 end
@@ -634,9 +634,18 @@ function ApplyReading(hunt, area, rx, ry)
     if #hunt.candidates == 0 then ResetCandidates(hunt) end
     local kept = FilterCandidates(hunt, area, rx, ry)
     if #kept == 0 then
+        hunt.misfit = (hunt.misfit or 0) + 1
         Log(("Reading at X:%d Y:%d does not fit. Keeping %d tiles."):format(rx, ry, #hunt.candidates))
+        if hunt.misfit >= 3 then
+            hunt.misfit = 0
+            ResetCandidates(hunt)
+            hunt.candidates = WorldTiles()
+            hunt.misfit = 0
+            Log("Readings do not match. Restarting search from the full map.")
+        end
         return
     end
+    hunt.misfit = 0
     hunt.candidates = kept
 end
 
@@ -669,9 +678,7 @@ function PickProbe(hunt)
     local best = nearest()
     if not best then
         hunt.probed = {}
-        if #hunt.candidates < 8 then
-            hunt.candidates = WorldTiles()
-        end
+        hunt.candidates = WorldTiles()
         best = nearest()
     end
     if not best then return 0, 0 end
