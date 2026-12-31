@@ -29,6 +29,7 @@ Loot = nil
 LootFull = false
 GeigerWorldIndex = 1
 PendingPrizes = 0
+GhostFlyOn = false
 
 function Log(x)
     pcall(LogToConsole, "`9[EPSHAX]`1 " .. tostring(x))
@@ -177,6 +178,7 @@ end
 function IsWalkable(x, y, cache, relaxed)
     local w, h = GetWorldSizeSafe()
     if x < 0 or y < 0 or x >= w or y >= h then return false end
+    if GhostFlyOn then return true end
     local k = y * 4096 + x
     if cache and cache[k] ~= nil then return cache[k] end
     local res = nil
@@ -411,8 +413,9 @@ function EquipGeiger(id)
 end
 
 function SetGhostFly(on)
+    GhostFlyOn = on and true or false
     if type(EditToggle) == "function" then
-        pcall(EditToggle, "Ghost Fly", on and true or false)
+        pcall(EditToggle, "Ghost Fly", GhostFlyOn)
     end
 end
 
@@ -624,14 +627,11 @@ function FilterCandidates(hunt, area, rx, ry)
 end
 
 function ApplyReading(hunt, area, rx, ry)
+    if #hunt.candidates == 0 then ResetCandidates(hunt) end
     local kept = FilterCandidates(hunt, area, rx, ry)
     if #kept == 0 then
-        ResetCandidates(hunt)
-        kept = FilterCandidates(hunt, area, rx, ry)
-        if #kept == 0 then
-            ResetCandidates(hunt)
-            return
-        end
+        Log(("Signal at X:%d Y:%d does not fit the current area. Keeping the area and testing the next tile."):format(rx, ry))
+        return
     end
     hunt.candidates = kept
 end
