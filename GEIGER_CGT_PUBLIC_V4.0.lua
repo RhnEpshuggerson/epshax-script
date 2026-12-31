@@ -188,8 +188,11 @@ function IsWalkable(x, y, cache, relaxed)
             if fg == 0 then
                 res = true
             else
+                local ct = tonumber(t.coltype)
                 local col = t.collidable
-                if col == false or col == 0 then
+                if ct == 2 or ct == 5 then
+                    res = true
+                elseif col == false or col == 0 then
                     res = true
                 elseif col == true or col == 1 then
                     res = false
