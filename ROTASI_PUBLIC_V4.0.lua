@@ -872,79 +872,29 @@ end
 
 PNB_EmptySeconds = 180
 
-function PNB_AllChecked()
-    if not Mag or #Mag == 0 then return false end
-    if not PNB_Checked then return false end
-    for i = 1, #Mag do
-        if not PNB_Checked[i] then return false end
-    end
-    return true
-end
-
 function PNB_ShouldSwitch()
     if PNB_Done then return false end
-    if not Mag or #Mag == 0 then return true end
     if not PNB_EmptySince then return false end
-    if not PNB_AllChecked() then
-        PNB_AllEmptyAt = nil
-        return false
-    end
     local now = SafeTime()
-    if not PNB_AllEmptyAt then PNB_AllEmptyAt = now end
-    return (now - PNB_AllEmptyAt) >= (PNB_EmptySeconds or 30)
+    return (now - PNB_EmptySince) >= (PNB_EmptySeconds or 180)
 end
 
-function PNB_AdvanceMag()
-    if not Mag or #Mag == 0 then PNB_Done = true return end
-    if not PNB_EmptySince then PNB_EmptySince = SafeTime() end
-    if not PNB_Checked then PNB_Checked = {} end
-    if Now then PNB_Checked[Now] = true end
-    PNB_AllEmptyAt = nil
-    Now = (Now >= #Mag) and 1 or (Now + 1)
-    CheatStopped = true
-    PNB_NextWrench = 0
-    PNB_WaitTicks = 0
-    ResetLogOnce("takeremote")
-    Log(("Moving to Magplant #%d/%d."):format(Now, #Mag))
-end
-
-function PNB_WrenchCurrent()
-    local m = Mag and Mag[Now]
-    if not m or not m.x or not m.y then return false end
-    LogOnce("takeremote", ("Taking remote from Magplant #%d/%d at X: %d, Y: %d"):format(Now, #Mag, m.x, m.y))
-    FindTP(m.x, m.y - 1)
-    Wrench(m.x, m.y)
-    CheatStopped = false
-    PNB_WaitTicks = 0
-    PNB_NextWrench = SafeTime() + 4
-    Sleep(500)
-    return true
+function PNB_NoteEmpty()
+    if not PNB_EmptySince then
+        PNB_EmptySince = SafeTime()
+        Log("Magplant is empty. Starting the switch timer.")
+    end
 end
 
 function AutoPNB()
-    if not Mag or #Mag == 0 then return false end
-    if not Now or Now < 1 then Now = 1 end
-    if Now > #Mag then Now = 1 end
-    if Ghost then return EnableGhost() end
-    if not PNB_Done and PNB_EmptySince then
-        if PNB_AllChecked() then
-            if PNB_ShouldSwitch() then
-                PNB_Done = true
-                Log("All " .. #Mag .. " magplants are empty for " .. tostring(PNB_EmptySeconds or 30) .. " seconds. Switching to PTHT.")
-                TextOverlay("`9[EPSHAX] `1All Magplant Empty, Switching To PTHT...")
-                return true
-            else
-                LogEvery("pnbcheck", 5, ("All %d magplants are empty. Waiting for switch timer."):format(#Mag))
-                Sleep(500)
-                return true
-            end
-        else
-            local checked = 0
-            for i = 1, #Mag do
-                if PNB_Checked and PNB_Checked[i] then checked = checked + 1 end
-            end
-            LogEvery("pnbcheck", 5, ("Checking magplants: %d/%d empty."):format(checked, #Mag))
-        end
+    if PNB_ShouldSwitch() then
+        PNB_Done = true
+        Log("All magplants empty. Switching to PTHT.")
+        TextOverlay("`9[EPSHAX] `1All Magplant Empty, Switching To PTHT...")
+        return true
+    end
+    if PNB_EmptySince then
+        LogEvery("pnbcheck", 5, "Magplant empty. Waiting for switch timer.")
     end
 
     if BlockSB and InWorld() then
@@ -962,8 +912,8 @@ function AutoPNB()
         wrenchMe()
         Sleep(1400)
         if Ghost then EnableGhost() end
-        MagW = false
-        GetRemote = false
+        PendingCheatOn = true
+        CheatOn = false
     end
 
     local okw, gw = pcall(GetWorld)
@@ -978,18 +928,18 @@ function AutoPNB()
         wrenchMe()
         Sleep(1400)
         if Ghost then EnableGhost() end
-        MagW = false
-        GetRemote = false
+        PendingCheatOn = true
+        CheatOn = false
         return true
     end
 
-    if arroz and ConsumeArroz and GetRemote and not AutoBuff then
+    if arroz and ConsumeArroz and not AutoBuff then
         LogEvery("eat", 30, "Arroz buff expired, eating Arroz...")
         FindTP(pnbX, pnbY); Sleep(2000); AutoConsume(4604); return true
-    elseif clover and ConsumeSongpyeon and GetRemote and not AutoBuff then
+    elseif clover and ConsumeSongpyeon and not AutoBuff then
         LogEvery("eat", 30, "Lucky buff expired, eating Songpyeon...")
         FindTP(pnbX, pnbY); Sleep(2000); AutoConsume(1056); return true
-    elseif clover and ConsumeClover and GetRemote and not AutoBuff then
+    elseif clover and ConsumeClover and not AutoBuff then
         LogEvery("eat", 30, "Lucky buff expired, eating Clover...")
         FindTP(pnbX, pnbY); Sleep(2000); AutoConsume(528); return true
     elseif cheat and AutoBuyCheats then
@@ -1001,91 +951,49 @@ dialog_name|cheats
 buttonClicked|1
 ]])
         Sleep(5000)
-        MagW = false
-        GetRemote = false
         CheatOff = true
         Sleep(2000)
         return true
     end
 
-    if CheatOff and not GetRemote then
-        Sleep(500)
-        CheatOff = false
-        CheatTurnOff()
-        Log(("Stop PnB! Last Magplant On #%d"):format(Now))
-        CheatStopped = true
-        Taking = true
-    end
-
-    if GetRemote then
-        if pnbX and pnbY then
-            if not Taking then
-                local lx, ly = MyTile()
-                if lx then
-                    if lx ~= pnbX or ly ~= pnbY then
-                        LogEvery("walk", 10, "Moving to PnB position X: " .. math.floor(pnbX) .. ", Y: " .. math.floor(pnbY))
-                        CheatTurnOff(); Sleep(650); wrenchMe()
-                        FindTP(pnbX, pnbY)
-                        PendingCheatOn = true
-                        CheatOn = false
-                    else
-                        if PendingCheatOn then
-                            local lx2, ly2 = MyTile()
-                            if lx2 and lx2 == pnbX and ly2 == pnbY then
-                                PendingCheatOn = false
-                                CheatOn = true
-                                Log("Arrived at PnB: enabling CheatOn.")
-                                if VerticalPNB then
-                                    Log("Vertical PNB: teleporting to vertical spot")
-                                    FindTPVertical(pnbX, pnbY); Sleep(190); FindTPVertical(pnbX, pnbY)
-                                elseif MirrorPNB then
-                                    Log("Mirror PNB: teleporting to the left spot")
-                                    FindTPLeft(pnbX, pnbY); Sleep(190); FindTPLeft(pnbX, pnbY)
-                                else
-                                    FindTPRight(pnbX, pnbY); Sleep(190); FindTPRight(pnbX, pnbY)
-                                end
-                                Sleep(2000)
-                            else return end
-                        end
-                        if CheatOn then
-                            CheatOn = false
-                            CheatTurnOn()
-                            Log(string.format("Start PnB! On Position X : `2%d, `1Y : `2%d", pnbX, pnbY))
-                        end
-                        AutoConvert()
-                    end
-                end
-            end
-            return true
-        end
-    else
-        if PNB_Done then return true end
-        local m = Mag[Now]
-        if m and m.x and m.y then
-            local tnow = SafeTime()
-            PNB_WaitTicks = (PNB_WaitTicks or 0) + 1
-            local retry = CheatStopped
-            if not retry then
-                if tnow > 0 then
-                    retry = tnow >= (PNB_NextWrench or 0)
-                else
-                    retry = PNB_WaitTicks >= 8
-                end
-            end
-            if retry then
-                Sleep(500)
-                PNB_WrenchCurrent()
-                return true
+    if pnbX and pnbY then
+        local lx, ly = MyTile()
+        if lx then
+            if lx ~= pnbX or ly ~= pnbY then
+                LogEvery("walk", 10, "Moving to PnB position X: " .. math.floor(pnbX) .. ", Y: " .. math.floor(pnbY))
+                CheatTurnOff(); Sleep(650); wrenchMe()
+                FindTP(pnbX, pnbY)
+                PendingCheatOn = true
+                CheatOn = false
             else
-                LogEvery("pnbwait", 5, ("Waiting for dialog from Magplant #%d/%d..."):format(Now, #Mag))
-                Sleep(500)
+                if PendingCheatOn then
+                    local lx2, ly2 = MyTile()
+                    if lx2 and lx2 == pnbX and ly2 == pnbY then
+                        PendingCheatOn = false
+                        CheatOn = true
+                        Log("Arrived at PnB: enabling CheatOn.")
+                        if VerticalPNB then
+                            Log("Vertical PNB: teleporting to vertical spot")
+                            FindTPVertical(pnbX, pnbY); Sleep(190); FindTPVertical(pnbX, pnbY)
+                        elseif MirrorPNB then
+                            Log("Mirror PNB: teleporting to the left spot")
+                            FindTPLeft(pnbX, pnbY); Sleep(190); FindTPLeft(pnbX, pnbY)
+                        else
+                            Log("Teleporting to the right spot")
+                            FindTPRight(pnbX, pnbY); Sleep(190); FindTPRight(pnbX, pnbY)
+                        end
+                        Sleep(2000)
+                    else return end
+                end
+                if CheatOn then
+                    CheatOn = false
+                    CheatTurnOn()
+                    Log(string.format("Start PnB! On Position X : `2%d, `1Y : `2%d", pnbX, pnbY))
+                end
+                AutoConvert()
             end
-        else
-            Log("AutoPNB: Current mag missing, advancing to next.")
-            PNB_AdvanceMag()
-            Taking = true
-            return true
         end
+        return true
     end
     return false
 end
@@ -1111,10 +1019,10 @@ function onvariantPNB(var)
         if type(v1) == "string" and v1:find("World Locked") then
             if v1:find(tostring(WorldName)) then
                 Log("World locked message received for this world.")
-                MagW = false; GetRemote = false
+                PendingCheatOn = true
             else
                 Log("World locked message received for another world, going back to " .. tostring(WorldName))
-                MagW = false; GetRemote = false; Ghost = true
+                Ghost = true
                 JoinWorld(WorldName)
             end
         end
@@ -1144,54 +1052,16 @@ function onvariantPNB(var)
         end
     end
 
-    if not MagW then if not Ghost then MagW = true end end
-
     if ev == "OnTalkBubble" then
         if type(v2) == "string" and v2:find("You received a MAGPLANT 5000 Remote") then
-            Log(("Remote received from Magplant #%d"):format(Now or 0))
-            ResetLogOnce("takeremote")
-            GetRemote = true; PendingCheatOn = true; Taking = false
-            PNB_MissCount = 0
-        elseif type(v2) == "string" and v2:find("The MAGPLANT 5000 is empty") and GetRemote and not PNB_Done then
-            Log(("Magplant #%d is empty, moving to next."):format(Now or 0))
-            GetRemote = false; CheatOff = true; MagW = false; Taking = true
-            PNB_AdvanceMag()
+            Log("Remote received.")
+            PNB_EmptySince = nil
+        elseif type(v2) == "string" and v2:find("The MAGPLANT 5000 is empty") then
+            PNB_NoteEmpty()
         end
-    elseif ev == "OnDialogRequest" and not GetRemote then
-        if not Mag or #Mag == 0 then return false end
-        local cur = Mag[Now]
-        if not cur then return false end
-        if type(v1) == "string" and v1:find("Stock: EMPTY", 1, true) and v1:find(cur.x .. "\n") and v1:find(cur.y .. "\n") then
-            Log(("Magplant #%d is empty, skipping without remote."):format(Now))
-            PNB_AdvanceMag()
-        elseif type(v1) == "string" and (v1:find("DISABLED", 1, true) or v1:find("The machine is disabled.", 1, true)) and v1:find(cur.x .. "\n") and v1:find(cur.y .. "\n") then
-            Log(("Magplant #%d is disabled, skipping."):format(Now))
-            PNB_AdvanceMag()
-        elseif type(v1) == "string" and v1:find("ACTIVE") and v1:find(cur.x .. "\n") and v1:find(cur.y .. "\n") then
-            if v1:find("Seed") then
-                Log(("Magplant #%d contains seeds, skipping."):format(Now))
-                PNB_AdvanceMag()
-            else
-                SafeSend(2, [[
-action|dialog_return
-dialog_name|magplant_edit
-x|]] .. cur.x .. [[
-|
-y|]] .. cur.y .. [[
-|
-buttonClicked|getRemote
-]])
-            end
-        elseif type(v1) == "string" and v1:find("Building mode") and v1:find(cur.x .. "\n") and v1:find(cur.y .. "\n") then
-            SafeSend(2, [[
-action|dialog_return
-dialog_name|magplant_edit
-x|]] .. cur.x .. [[
-|
-y|]] .. cur.y .. [[
-|
-buttonClicked|getRemote
-]])
+    elseif ev == "OnDialogRequest" then
+        if type(v1) == "string" and v1:find("Stock: EMPTY", 1, true) then
+            PNB_NoteEmpty()
         end
     end
     return false
@@ -1211,10 +1081,6 @@ function RUNPNB()
     Nick = SafeNick()
     Mag = {}
     ScanMag(BackgroundID)
-    if #Mag == 0 then
-        Log("`7No magplant found! Check BackgroundID = " .. tostring(BackgroundID))
-        return false
-    end
     PNB_MagTotal = #Mag
     do
         local pnbMag = Mag
@@ -1228,16 +1094,12 @@ function RUNPNB()
     CheckRemote = AutoRemote and 1 or 0
     CheckGems = NoGemsDrop and 1 or 0
     Now = 1
-    GetRemote = false; CheatOff = false; CheatOn = false
-    CheatStopped = true; Ghost = false; MagW = false
+    GetRemote = false; CheatOff = false; CheatOn = true
+    CheatStopped = false; Ghost = false; MagW = false
     Taking = false; PendingCheatOn = false
     PNB_Done = false
     PNB_MissCount = 0
     PNB_EmptySince = nil
-    PNB_Checked = {}
-    PNB_AllEmptyAt = nil
-    PNB_NextWrench = 0
-    PNB_WaitTicks = 0
     ghost = true
     Sleep(1000)
     if AutoBuyCheats then
@@ -1802,8 +1664,8 @@ check_lonely|]] .. (CheckLonely or 0) .. [[
     elseif ev == "OnDialogRequest" and RemoteEmpty then
         if v1:find("Stock: EMPTY", 1, true) then
             Log(("Magplant #%d is empty, switching to the next one."):format(Now or 0))
+            Now = Now < #Mag and Now + 1 or 1
             TakeRemote = false
-            PNB_AdvanceMag()
             return false
         end
         local seedName = SeedID and GetItemNameById and GetItemNameById(SeedID) or nil
