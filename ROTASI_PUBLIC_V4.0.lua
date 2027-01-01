@@ -870,7 +870,7 @@ function EnableGhost()
     end
 end
 
-PNB_EmptySeconds = 30
+PNB_EmptySeconds = 180
 
 function PNB_AllChecked()
     if not Mag or #Mag == 0 then return false end
@@ -1802,8 +1802,8 @@ check_lonely|]] .. (CheckLonely or 0) .. [[
     elseif ev == "OnDialogRequest" and RemoteEmpty then
         if v1:find("Stock: EMPTY", 1, true) then
             Log(("Magplant #%d is empty, switching to the next one."):format(Now or 0))
-            Now = Now < #Mag and Now + 1 or 1
             TakeRemote = false
+            PNB_AdvanceMag()
             return false
         end
         local seedName = SeedID and GetItemNameById and GetItemNameById(SeedID) or nil
